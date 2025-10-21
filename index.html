@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Code‑to‑Visual: Diagrama y trazas desde tu código</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --accent: #22c55e;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --card: #1f2937;
+      --line: #374151;
+    }
+    body {
+      margin: 0; font-family: system-ui, Segoe UI, Roboto, sans-serif;
+      background: linear-gradient(180deg, #0b1020, #0f172a 50%, #0b1020);
+      color: var(--text);
+    }
+    header { padding: 24px; border-bottom: 1px solid #1f2937; }
+    header h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    header p { margin: 0; color: var(--muted); }
+    main { max-width: 1200px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; grid-template-columns: 1.2fr 1fr; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    select, input[type="text"], textarea, button {
+      border-radius: 10px; border: 1px solid #374151; background: #0b1222; color: var(--text);
+    }
+    select, input[type="text"] { padding: 8px 10px; }
+    textarea {
+      width: 100%; min-height: 240px; padding: 12px; resize: vertical; line-height: 1.35;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+    button {
+      padding: 10px 14px; cursor: pointer; border: 1px solid #2563eb33;
+      background: linear-gradient(180deg, #0b1222, #0f1b33);
+      transition: transform 120ms ease, box-shadow 120ms ease;
+    }
+    button.primary { border-color: #22c55e55; background: linear-gradient(180deg, #0f1b33, #0b1222); }
+    button:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+    .hint { color: var(--muted); font-size: .9rem; }
+    .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid #1f2937; border-radius: 12px; padding: 12px;
+    }
+    .card h3 { margin: 0 0 10px; font-size: 1rem; }
+    /* Diagram (SVG) */
+    #svgCanvas { width: 100%; height: 560px; background: #0a0f1f; border-radius: 10px; border: 1px solid #1f2937; }
+    /* Flow blocks preview */
+    .flow-list { display: grid; gap: 8px; }
+    .block {
+      border: 1px dashed var(--line); border-radius: 10px; padding: 8px; background: #0b1222;
+    }
+    .block .tag { font-size: .8rem; color: #93c5fd; margin-right: 8px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    .trace { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background: #0b1222; border-radius: 10px; padding: 10px; border: 1px solid #1f2937; min-height: 120px; }
+    footer { max-width: 1200px; margin: 0 auto; padding: 24px; color: var(--muted); }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; border: 1px solid #374151; background: #0b1222; margin-right: 6px; font-size: .85rem; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Code‑to‑Visual</h1>
+  <p>Convierte tu código en diagramas de flujo (SVG y XML para draw.io), explicaciones y trazas de ejecución.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Editor</h2>
+    <div class="controls">
+      <select id="language">
+        <option value="python">Python</option>
+        <option value="js">JavaScript</option>
+      </select>
+      <input id="entryVars" type="text" placeholder="Entradas (ej: x=5,y=2)" />
+      <button class="primary" id="btnGenerate">Generar diagrama</button>
+      <button id="btnTrace">Generar traza</button>
+      <button id="btnXml">Exportar XML (draw.io)</button>
+    </div>
+    <textarea id="code" placeholder="Pega aquí tu código. Ejemplo en Python:
+
+print('Hola Mundo')
+
+"></textarea>
+    <p class="hint">Consejo: empieza con fragmentos pequeños. El generador detecta estructuras básicas (def, if/elif/else, for/while, return, print).</p>
+  </section>
+
+  <section class="panel">
+    <h2>Vista rápida de bloques</h2>
+    <div id="blocks" class="flow-list"></div>
+    <div style="margin-top:12px;">
+      <span class="pill">def</span>
+      <span class="pill">if / elif / else</span>
+      <span class="pill">for / while</span>
+      <span class="pill">return / print</span>
+      <span class="pill">asignaciones</span>
+    </div>
+  </section>
+
+  <section class="panel" style="grid-column: 1 / -1;">
+    <h2>Diagrama de flujo (SVG)</h2>
+    <svg id="svgCanvas"></svg>
+  </section>
+
+  <section class="panel grid-two" style="grid-column: 1 / -1;">
+    <div class="card">
+      <h3>Traza de ejecución</h3>
+      <div id="trace" class="trace"></div>
+    </div>
+    <div class="card">
+      <h3>XML para draw.io</h3>
+      <div id="xmlOut" class="trace"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Este MVP ilustra la idea: análisis ligero, diagrama en SVG, exportación a XML y traza con entradas simples. Amplíalo con parsers formales (AST) y reglas pedagógicas.</p>
+</footer>
+
+<script>
+/* ---------- Utilidades ---------- */
+const uniqId = (() => { let i = 2; return () => String(++i); })();
+
+function parseAssignments(line) {
+  // Detecta asignaciones simples: a = expr
+  const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+  return m ? {var: m[1], expr: m[2]} : null;
+}
+
+/* ---------- Parser liviano ---------- */
+function parseCode(code, lang='python') {
+  const lines = code.split('\n');
+  const blocks = [];
+  for (let raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+
+    if (/^(def\s+|function\s+)/.test(line)) {
+      blocks.push({type:'def', text: line});
+    } else if (/^(if\s+.+:|if\s*\(.+\)\s*\{)/.test(line)) {
+      blocks.push({type:'if', text: line});
+    } else if (/^(elif\s+.+:|else if\s*\(.+\)\s*\{)/.test(line)) {
+      blocks.push({type:'elif', text: line});
+    } else if (/^(else:|else\s*\{)/.test(line)) {
+      blocks.push({type:'else', text: line});
+    } else if (/^(for\s+.+:|for\s*\(.+\)\s*\{)/.test(line)) {
+      blocks.push({type:'for', text: line});
+    } else if (/^(while\s+.+:|while\s*\(.+\)\s*\{)/.test(line)) {
+      blocks.push({type:'while', text: line});
+    } else if (/^(return\b)/.test(line)) {
+      blocks.push({type:'return', text: line});
+    } else if (/^(print\b|console\.log\b)/.test(line)) {
+      blocks.push({type:'print', text: line});
+    } else {
+      const asg = parseAssignments(line);
+      if (asg) blocks.push({type:'assign', text: `${asg.var} = ${asg.expr}`});
+      else blocks.push({type:'stmt', text: line});
+    }
+  }
+  return blocks;
+}
+
+/* ---------- Render bloques ---------- */
+function renderBlocks(blocks) {
+  const el = document.getElementById('blocks');
+  el.innerHTML = '';
+  const label = {
+    def:'Definición', if:'Condicional', elif:'Condicional (elif)', else:'Condicional (else)',
+    for:'Bucle (for)', while:'Bucle (while)', return:'Return', print:'Salida (print)', assign:'Asignación', stmt:'Sentencia'
+  };
+  blocks.forEach(b => {
+    const div = document.createElement('div');
+    div.className = 'block mono';
+    div.innerHTML = `<span class="tag">[${label[b.type]||b.type}]</span> ${escapeHtml(b.text)}`;
+    el.appendChild(div);
+  });
+}
+
+/* ---------- SVG Diagram ---------- */
+function renderSvg(blocks) {
+  const svg = document.getElementById('svgCanvas');
+  svg.innerHTML = '';
+  const W = svg.clientWidth || 1100, H = svg.clientHeight || 560;
+  const margin = 24, bw = 240, bh = 50, spacing = 24;
+
+  // Auto scroll/expand height if many blocks
+  const neededHeight = margin*2 + (bh+spacing)*blocks.length + 40;
+  svg.setAttribute('height', Math.max(H, neededHeight));
+
+  // Draw start
+  let y = margin;
+  drawEllipse(svg, W/2 - 60, y, 120, bh, 'Inicio');
+  y += bh + spacing;
+
+  // Nodes
+  let prev = {x: W/2 - bw/2, y: y - spacing + 8, w: bw, h: bh};
+  blocks.forEach((b, idx) => {
+    let style = 'rect';
+    let text = b.text;
+    if (b.type === 'if' || b.type === 'elif' || b.type === 'else') style = 'diamond';
+    if (b.type === 'print') style = 'parallelogram';
+    const x = W/2 - bw/2;
+    drawNode(svg, x, y, bw, bh, text, style);
+    drawArrow(svg, prev.x + prev.w/2, prev.y + prev.h, x + bw/2, y);
+    prev = {x, y, w: bw, h: bh};
+    y += bh + spacing;
+  });
+
+  // End
+  drawEllipse(svg, W/2 - 60, y, 120, bh, 'Fin');
+  drawArrow(svg, prev.x + prev.w/2, prev.y + prev.h, W/2, y);
+}
+
+/* ---------- XML draw.io ---------- */
+function generateDrawioXml(blocks) {
+  // Simple secuencia lineal: Inicio -> bloques -> Fin
+  const cells = [];
+  const rootStart = `<mxGraphModel dx="1000" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>`;
+  cells.push(`<mxCell id="2" value="Inicio" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="360" y="20" width="120" height="50" as="geometry"/></mxCell>`);
+  let prevId = "2", y = 100, idx = 3;
+
+  blocks.forEach(b => {
+    const id = String(idx++);
+    const style = styleFor(b.type);
+    const text = escapeXml(b.text);
+    cells.push(`<mxCell id="${id}" value="${text}" style="${style}" vertex="1" parent="1"><mxGeometry x="300" y="${y}" width="240" height="60" as="geometry"/></mxCell>`);
+    const edgeId = String(idx++);
+    cells.push(`<mxCell id="${edgeId}" edge="1" parent="1" source="${prevId}" target="${id}"><mxGeometry relative="1" as="geometry"/></mxCell>`);
+    prevId = id;
+    y += 100;
+  });
+
+  const endId = String(idx++);
+  cells.push(`<mxCell id="${endId}" value="Fin" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="360" y="${y}" width="120" height="50" as="geometry"/></mxCell>`);
+  const edgeId = String(idx++);
+  cells.push(`<mxCell id="${edgeId}" edge="1" parent="1" source="${prevId}" target="${endId}"><mxGeometry relative="1" as="geometry"/></mxCell>`);
+
+  const xml = rootStart + cells.join('') + `</root></mxGraphModel>`;
+  return xml;
+}
+
+function styleFor(type) {
+  switch (type) {
+    case 'if': case 'elif': case 'else': return 'rhombus;whiteSpace=wrap;html=1;';
+    case 'print': return 'shape=parallelogram;whiteSpace=wrap;html=1;';
+    default: return 'rounded=1;whiteSpace=wrap;html=1;';
+  }
+}
+
+/* ---------- Traza simple ---------- */
+function simulateTrace(blocks, entries) {
+  const env = Object.assign({}, entries);
+  const out = [];
+  out.push('Entradas: ' + JSON.stringify(env));
+  blocks.forEach(b => {
+    if (b.type === 'assign') {
+      const m = b.text.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+      if (m) {
+        const name = m[1]; const expr = m[2];
+        const val = safeEval(expr, env);
+        env[name] = val;
+        out.push(`${name} = ${String(val)}`);
+      }
+    } else if (b.type === 'print') {
+      const inside = b.text.replace(/^print\s*\(|\)\s*$/g,'').trim();
+      const val = safeEval(inside, env);
+      out.push(`print -> ${String(val)}`);
+    }
+  });
+  out.push('\nEstado final: ' + JSON.stringify(env, null, 2));
+  return out.join('\n');
+}
+
+/* ---------- Helpers ---------- */
+function parseEntries(str) {
+  const env = {};
+  (str||'').split(',').map(s => s.trim()).filter(Boolean).forEach(pair => {
+    const m = pair.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+    if (m) env[m[1]] = toNumberOrKeep(m[2]);
+  });
+  return env;
+}
+function toNumberOrKeep(s) {
+  const n = Number(s); return Number.isFinite(n) ? n : s;
+}
+function safeEval(expr, env) {
+  // Muy básico: reemplaza variables por valores del entorno y evalúa números y operaciones simples
+  try {
+    const replaced = expr.replace(/[A-Za-z_][A-Za-z0-9_]*/g, name => {
+      if (name in env) return JSON.stringify(env[name]);
+      return name;
+    });
+    // Sólo eval aritmética básica
+    if (/^[\d\.\s\+\-\*\/\(\)]+$/.test(replaced)) {
+      // eslint-disable-next-line no-new-func
+      return Function(`return (${replaced})`)();
+    }
+    return replaced; // si es complejo, devolvemos la expresión sustituita
+  } catch {
+    return expr;
+  }
+}
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function escapeXml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ---------- SVG primitives ---------- */
+function drawNode(svg, x, y, w, h, text, style='rect') {
+  const ns = 'http://www.w3.org/2000/svg';
+  let shape;
+  if (style === 'diamond') {
+    shape = document.createElementNS(ns, 'polygon');
+    const points = `${x+w/2},${y} ${x+w},${y+h/2} ${x+w/2},${y+h} ${x},${y+h/2}`;
+    shape.setAttribute('points', points);
+  } else if (style === 'parallelogram') {
+    shape = document.createElementNS(ns, 'polygon');
+    const offset = 18;
+    const points = `${x+offset},${y} ${x+w},${y} ${x+w-offset},${y+h} ${x},${y+h}`;
+    shape.setAttribute('points', points);
+  } else {
+    shape = document.createElementNS(ns, 'rect');
+    shape.setAttribute('x', x); shape.setAttribute('y', y);
+    shape.setAttribute('width', w); shape.setAttribute('height', h); shape.setAttribute('rx', 10);
+  }
+  shape.setAttribute('fill', '#0b1222');
+  shape.setAttribute('stroke', '#374151');
+  shape.setAttribute('stroke-width', '1.2');
+  svg.appendChild(shape);
+
+  const label = document.createElementNS(ns, 'text');
+  label.setAttribute('x', x + w/2);
+  label.setAttribute('y', y + h/2 + 4);
+  label.setAttribute('fill', '#e5e7eb');
+  label.setAttribute('font-size', '12');
+  label.setAttribute('text-anchor', 'middle');
+  label.setAttribute('class', 'mono');
+  label.textContent = text.length > 46 ? text.slice(0, 44) + '…' : text;
+  svg.appendChild(label);
+}
+
+function drawEllipse(svg, x, y, w, h, text) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const ell = document.createElementNS(ns, 'ellipse');
+  ell.setAttribute('cx', x + w/2); ell.setAttribute('cy', y + h/2);
+  ell.setAttribute('rx', w/2); ell.setAttribute('ry', h/2);
+  ell.setAttribute('fill', '#0b1222'); ell.setAttribute('stroke', '#374151'); ell.setAttribute('stroke-width','1.2');
+  svg.appendChild(ell);
+
+  const label = document.createElementNS(ns, 'text');
+  label.setAttribute('x', x + w/2);
+  label.setAttribute('y', y + h/2 + 4);
+  label.setAttribute('fill', '#e5e7eb');
+  label.setAttribute('font-size', '12');
+  label.setAttribute('text-anchor', 'middle');
+  label.textContent = text;
+  svg.appendChild(label);
+}
+
+function drawArrow(svg, x1, y1, x2, y2) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const line = document.createElementNS(ns, 'line');
+  line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+  line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+  line.setAttribute('stroke', '#475569'); line.setAttribute('stroke-width', '1.4');
+  svg.appendChild(line);
+
+  const marker = document.createElementNS(ns, 'polygon');
+  const size = 7;
+  marker.setAttribute('points', `${x2},${y2} ${x2-size},${y2-size} ${x2+size},${y2-size}`);
+  marker.setAttribute('fill', '#475569');
+  svg.appendChild(marker);
+}
+
+/* ---------- Eventos ---------- */
+document.getElementById('btnGenerate').addEventListener('click', () => {
+  const code = document.getElementById('code').value;
+  const lang = document.getElementById('language').value;
+  const blocks = parseCode(code, lang);
+  renderBlocks(blocks);
+  renderSvg(blocks);
+});
+
+document.getElementById('btnTrace').addEventListener('click', () => {
+  const code = document.getElementById('code').value;
+  const lang = document.getElementById('language').value;
+  const entries = parseEntries(document.getElementById('entryVars').value);
+  const blocks = parseCode(code, lang);
+  const t = simulateTrace(blocks, entries);
+  document.getElementById('trace').textContent = t;
+});
+
+document.getElementById('btnXml').addEventListener('click', () => {
+  const code = document.getElementById('code').value;
+  const lang = document.getElementById('language').value;
+  const blocks = parseCode(code, lang);
+  const xml = generateDrawioXml(blocks);
+  document.getElementById('xmlOut').textContent = xml;
+  // Copiar al portapapeles
+  navigator.clipboard.writeText(xml).catch(()=>{});
+});
+</script>
+</body>
+</html>
+```
